@@ -1,0 +1,18 @@
+rich-gradient CLI
+
+Usage: gradient  [OPTIONS] COMMAND [ARGS]...
+
+Create gradient-rich text, panels, and markdown.
+
+┌─ Options ────────────────────────────────────────────────────────────────────┐
+│ --version    Show the version and exit.                                      │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+┌─ Commands ───────────────────────────────────────────────────────────────────┐
+│ print     Print text in gradient color to the console.                       │
+│ panel     Display a renderable inside a gradient panel.                      │
+│ rule      Display a gradient rule in the console.                            │
+│ markdown  Render markdown text with gradient colors...                       │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+🌈 https://maxludden.github.io/rich-gradient

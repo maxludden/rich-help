@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 import textwrap
 
 from rich.console import Console
@@ -12,6 +13,11 @@ from .normalize import NLine, normalize
 from .parse import ALLCAPS_RE, Block, Para, paragraphs, parse
 from .theme import THEMES
 from .tokens import styled
+
+# `--socket value`: Go's flag package names the argument with a bare lowercase
+# word, which the token regexes can't tell from prose.
+BARE_VALUE_RE = re.compile(r"--[\w-]+ ([a-z][\w-]*)$")
+BOX_CHARS_RE = re.compile("[\u2500-\u257f]+")
 
 
 def wrap(text: str, width: int) -> list[str]:
@@ -51,6 +57,14 @@ class Renderer:
         for ln in b.lines:
             self.c.print(styled(ln.text, self.t, spec=True))
 
+    def _box(self, b: Block) -> None:
+        """Pre-drawn boxes are grids: emit each row as-is, colour the contents."""
+        for ln in b.lines:
+            t = styled(ln.text, self.t, spec=True)
+            for m in BOX_CHARS_RE.finditer(ln.text):
+                t.stylize(self.t.get("punct", ""), m.start(), m.end())
+            self.c.print(t)
+
     def _prose(self, b: Block) -> None:
         paras = paragraphs(b.lines, self.reflow)
         base = min((ln.indent for ln in b.lines if not ln.blank), default=0)
@@ -63,18 +77,23 @@ class Renderer:
                 self.c.print(styled(pad + row, self.t, spec=False))
 
     def _deflist(self, b: Block) -> None:
-        indent = min(b.term_indent, 4) or 2
-        longest = max(len(e.term) for e in b.entries)
+        indent = min(b.term_indent, 6) or 2
+        longest = max(e.extra_indent + len(e.term) for e in b.entries)
         desc_col = indent + longest + 2
 
         # Fall back to hanging layout when the term column would squeeze
         # descriptions into a sliver, or when the source was already hanging.
-        use_inline = b.inline and desc_col <= max(28, self.w // 2) and self.w - desc_col >= 28
-        hang_col = indent + 4
+        use_inline = b.inline and desc_col <= max(28, self.w * 3 // 5) and self.w - desc_col >= 28
+        # One description column for the whole block, clear of the deepest
+        # term, so flag and description never end up flush with each other.
+        hang_col = indent + max(e.extra_indent for e in b.entries) + 4
 
         for e in b.entries:
             paras = paragraphs(e.desc, self.reflow)
-            term = Text(" " * indent) + styled(e.term, self.t, spec=True)
+            styled_term = styled(e.term, self.t, spec=True)
+            if m := BARE_VALUE_RE.search(e.term):
+                styled_term.stylize(self.t.get("placeholder", ""), m.start(1), m.end(1))
+            term = Text(" " * (indent + e.extra_indent)) + styled_term
 
             if use_inline:
                 rows = self._para_rows(paras, self.w - desc_col)
@@ -83,7 +102,7 @@ class Renderer:
                     continue
                 first, *rest = rows
                 head = term.copy()
-                head.append(" " * (desc_col - indent - len(e.term)))
+                head.append(" " * (desc_col - indent - e.extra_indent - len(e.term)))
                 head.append_text(first)
                 self.c.print(head)
                 for r in rest:

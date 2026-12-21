@@ -37,7 +37,7 @@ def main() -> int:
         raw, found = acquire(args.command)
         if not found:
             hint = raw.strip().splitlines()[0] if raw.strip() else "no help output"
-            print(f"helpfmt: no help found for `{' '.join(args.command)}`: {hint}", file=sys.stderr)
+            print(f"rich-help: no help found for `{' '.join(args.command)}`: {hint}", file=sys.stderr)
             return 1
     elif not sys.stdin.isatty():
         raw = sys.stdin.read()
@@ -46,7 +46,7 @@ def main() -> int:
         return 2
 
     if not raw.strip():
-        print("helpfmt: no help text found", file=sys.stderr)
+        print("rich-help: no help text found", file=sys.stderr)
         return 1
 
     no_color = args.plain or (os.environ.get("NO_COLOR") and not args.force_color)

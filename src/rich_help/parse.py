@@ -18,6 +18,11 @@ FLAG_START_RE = re.compile(r"^\s*-{1,2}[A-Za-z0-9?@#]")
 # `  install    Install packages.` / `  -d, --data <data>   HTTP POST data`
 INLINE_TERM_RE = re.compile(r"^(?P<ind>\s*)(?P<term>\S.*?)(?:\s{2,})(?P<desc>\S.*)$")
 BARE_TERM_RE = re.compile(r"^\s*[A-Za-z0-9][\w.-]*\s*$")
+# Help that a framework (Rich, Typer, Click-with-rich) has already laid out in
+# a box. The rows are a grid, so reflowing them would scramble the borders.
+BOX_TOP = "╭┌╔┏╒╓"
+BOX_BOTTOM = "╰└╚┗╘╙"
+BOX_SIDE = "│┃║"
 
 
 @dataclass
@@ -25,11 +30,14 @@ class Entry:
     term: str
     desc: list[NLine] = field(default_factory=list)
     desc_col: int = 0  # source column the description starts at
+    # Columns this term sits right of the block's base term indent: long-only
+    # options are nudged under the long half of `-n, --no-cache` (uv).
+    extra_indent: int = 0
 
 
 @dataclass
 class Block:
-    kind: str  # header | synopsis | deflist | prose | blank
+    kind: str  # header | synopsis | deflist | prose | box | blank
     lines: list[NLine] = field(default_factory=list)
     entries: list[Entry] = field(default_factory=list)
     term_indent: int = 0
@@ -70,6 +78,17 @@ def parse(lines: list[NLine]) -> list[Block]:
             i += 1
             continue
 
+        if ln.text.lstrip()[:1] in BOX_TOP:
+            i = _take_box(lines, i, blocks)
+            continue
+
+        if ln.text.strip() == "USAGE" and i + 1 < n and lines[i + 1].indent:
+            # An all-caps section heading, not a `usage:` line: the heading is
+            # a header and the indented lines beneath it are the synopsis.
+            blocks.append(Block("header", [ln]))
+            i = _take_synopsis(lines, i + 1, blocks, False)
+            continue
+
         m = USAGE_RE.match(ln.text)
         if m and (m.group("rest") or i + 1 < n):
             i = _take_synopsis(lines, i, blocks, bool(m.group("rest").strip()))
@@ -90,6 +109,22 @@ def parse(lines: list[NLine]) -> list[Block]:
         i = _take_prose(lines, i, blocks)
 
     return blocks
+
+
+def _take_box(lines: list[NLine], i: int, blocks: list[Block]) -> int:
+    """Gather a pre-drawn box, top border through bottom border, untouched."""
+    block = Block("box", [lines[i]])
+    i += 1
+    while i < len(lines):
+        first = lines[i].text.lstrip()[:1]
+        if first not in BOX_SIDE and first not in BOX_BOTTOM:
+            break  # unterminated box: keep what we have rather than eat prose
+        block.lines.append(lines[i])
+        i += 1
+        if first in BOX_BOTTOM:
+            break
+    blocks.append(block)
+    return i
 
 
 def _take_synopsis(lines: list[NLine], i: int, blocks: list[Block], has_rest: bool) -> int:
@@ -134,16 +169,33 @@ def _take_deflist(lines: list[NLine], i: int, blocks: list[Block]) -> int:
         nxt = lines[i + 1] if i + 1 < n else None
 
         starts_entry = ln.indent == term_indent and looks_like_term(ln, nxt, term_indent)
-        if not starts_entry and cur is not None and cur.desc_col:
+        if (
+            cur is not None
+            and FLAG_START_RE.match(ln.text)
+            and INLINE_TERM_RE.match(ln.text)
+            and 0 < ln.indent < term_indent <= ln.indent + 4
+        ):
+            # A short+long option at a shallower column than the long-only ones
+            # before it (curl opens with `     --anyauth`, then `-a, --append`).
+            # Same list; re-base the block on the shallowest term.
+            for e in block.entries:
+                e.extra_indent += term_indent - ln.indent
+            term_indent = block.term_indent = ln.indent
+            starts_entry = True
+
+        if not starts_entry and cur is not None:
             # Some tools indent long-only options deeper than short+long ones
             # (uv: `-n, --no-cache` at column 2, `--cache-dir` at column 6).
             # Such a line is still a term, not a continuation -- real
             # continuations sit at the description column, which is further
-            # right than any term in the block.
+            # right than any term in the block. For a hanging entry (the
+            # description on its own lines) that column is where its first
+            # description line sits.
+            limit = cur.desc_col or next((d.indent for d in cur.desc if not d.blank), 0)
             starts_entry = (
-                term_indent < ln.indent < cur.desc_col
+                term_indent < ln.indent < limit
                 and FLAG_START_RE.match(ln.text) is not None
-                and INLINE_TERM_RE.match(ln.text) is not None
+                and (not cur.desc_col or INLINE_TERM_RE.match(ln.text) is not None)
             )
 
         if starts_entry:
@@ -159,6 +211,7 @@ def _take_deflist(lines: list[NLine], i: int, blocks: list[Block]) -> int:
                 cur.desc.append(NLine(" " * cur.desc_col + m.group("desc")))
             else:
                 cur = Entry(ln.text.strip())
+            cur.extra_indent = ln.indent - term_indent
             block.entries.append(cur)
             last_len = len(ln.text)
             i += 1

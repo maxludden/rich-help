@@ -68,7 +68,7 @@ def acquire(cmd: list[str]) -> tuple[str, bool]:
     something that reads like help, so the caller can exit non-zero instead
     of pretty-printing an error message as if it were documentation.
     """
-    # `helpfmt "git commit"` — a single argv entry holding a whole command
+    # `rich-help "git commit"` — a single argv entry holding a whole command
     # line. No real executable name contains a space, so splitting is safe
     # and saves a confusing "No such file or directory: 'git commit'".
     if len(cmd) == 1 and " " in cmd[0].strip():

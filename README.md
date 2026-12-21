@@ -1,16 +1,23 @@
-# helpfmt
+![rich-help logo](assets/svg/rich-help.svg)
+
+# `rich-help`
 
 Format and colorize command help pages.
 
 ```bash
-./helpfmt.py curl              # wrapper: runs `curl --help`
-./helpfmt.py git commit        # runs `git commit --help`
-mytool --help | ./helpfmt.py   # filter mode
+rich-help curl                 # wrapper: runs `curl --help`
+rich-help git commit           # runs `git commit --help`
+mytool --help | rich-help      # filter mode
 ```
 
-Requires [`uv`](https://docs.astral.sh/uv/). The script declares its own
-dependency on `rich` in a PEP 723 header, so there is nothing to install —
-the shebang (`#!/usr/bin/env -S uv run --script`) handles it.
+Install it as a tool with [`uv`](https://docs.astral.sh/uv/) and it is on your
+`PATH` everywhere:
+
+```bash
+uv tool install rich-help      # or, from a checkout: uv tool install .
+```
+
+Without installing, `uv run rich-help curl` works from a checkout.
 
 ## What it actually does
 
@@ -23,7 +30,7 @@ like this (real `pip --help`):
   check    Verify installed packages have compatible dependencies.
 ```
 
-`helpfmt` rejoins those wrapped continuations into paragraphs and re-wraps
+`rich-help` rejoins those wrapped continuations into paragraphs and re-wraps
 them to *your* width.
 
 ## Design: two tiers
@@ -58,38 +65,50 @@ Blocks deliberately left alone:
 
 ## Verifying changes
 
-`verify_helpfmt.py` is the guard rail that matters. For every sample it
-strips ANSI from the output and compares the whitespace-normalized **token
-stream** against the input — they must be identical modulo re-wrapping.
+Two test modules are the guard rails:
+
+- `tests/test_no_text_loss.py` strips ANSI from the output of every sample and
+  compares the whitespace-normalized **token stream** against the input — they
+  must be identical modulo re-wrapping. It runs the whole corpus across a flag
+  matrix (widths 200/40/20, `--no-reflow`, all three themes, `--plain`),
+  because the escape hatches and extreme widths take different code paths than
+  the happy path.
+- `tests/test_layout.py` pins *structure*, which a token check cannot see: a
+  pre-drawn box must come out byte-identical, and long-only options must keep
+  their offset and share one description column.
 
 ```bash
-python3 verify_helpfmt.py samples
+uv run pytest
 ```
 
-It runs the whole corpus across a flag matrix (widths 100/40/20,
-`--no-reflow`, all three themes, `--plain`), because the escape hatches and
-extreme widths take different code paths than the happy path.
+The token check catches the failure mode that really hurts: silently eaten
+text. It found several genuine bugs, including Rich cropping at the console
+width despite `crop=False` (only `soft_wrap=True` disables that), and
+description continuations being mistaken for indented examples and
+overflowing. The layout check exists because that guard passes when a box is
+flattened into a paragraph.
 
-This catches the one failure mode that really hurts: silently eaten text.
-It found several genuine bugs, including Rich cropping at the console width
-despite `crop=False` (only `soft_wrap=True` disables that), and description
-continuations being mistaken for indented examples and overflowing.
-
-Add samples freely — any `samples/*.txt` is picked up. Collect one with:
+Add samples freely — any `tests/samples/*.txt` is picked up. Collect one with:
 
 ```bash
-sometool --help > samples/sometool.txt 2>&1
+sometool --help > tests/samples/sometool.txt 2>&1
 ```
+
+To see how real, installed tools render, `uv run scripts/export_help.py`
+exports `tailscale`, `uv`, `rich` and `rich-gradient` to SVG and plain text
+under `assets/help/`.
 
 ## Known limits
 
 - A line containing **both** tabs and overstrike drops its overstrike spans
   (expanding tabs would invalidate the offsets). These do not co-occur in
   practice; token highlighting still applies.
+- Text already drawn in a box (`╭─ Options ─╮`, as Rich and Typer print) is
+  passed through untouched rather than re-wrapped.
 - Definition lists are detected by consistent term indentation. Help text
   that indents inconsistently falls back to verbatim prose.
 - `--theme dark` assumes a dark background; use `--theme ansi` otherwise.
 - Wrapper mode runs the real executable, so **shell aliases and functions are
   not visible to it**. If `grep` is aliased to `ugrep` in your shell,
-  `helpfmt grep` documents `/usr/bin/grep`. Pipe instead when that matters:
-  `grep --help 2>&1 | helpfmt`.
+  `rich-help grep` documents `/usr/bin/grep`. Pipe instead when that matters:
+  `grep --help 2>&1 | rich-help`.

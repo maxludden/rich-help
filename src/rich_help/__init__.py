@@ -15,7 +15,7 @@ from .acquire import acquire, looks_like_help
 from .cli import entrypoint, main
 from .normalize import NLine, decode_overstrike, normalize, strip_ansi
 from .parse import Block, Entry, Para, paragraphs, parse
-from .render import Renderer, format_help, render_man, render_to
+from .render import Renderer, format_help, help_lines, render_help, render_man, render_to
 from .theme import THEMES
 from .tokens import styled
 
@@ -31,6 +31,8 @@ __all__ = [
     "__version__",
     "acquire",
     "format_help",
+    "help_lines",
+    "render_help",
     "decode_overstrike",
     "entrypoint",
     "looks_like_help",

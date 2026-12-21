@@ -1,4 +1,4 @@
-![rich-help logo](assets/svg/rich-help.svg)
+![rich-help logo](https://raw.githubusercontent.com/maxludden/rich-help/v0.1.0/assets/svg/rich-help.svg)
 
 # `rich-help`
 
@@ -62,6 +62,25 @@ Blocks deliberately left alone:
 | `--plain` / `NO_COLOR=1` | no color |
 | `--force-color` | colorize even when piped |
 | `--pager` | page the output |
+
+## Library use
+
+`format_help()` returns the formatted page as a string. To embed it in other
+Rich output (a panel, a gradient, an export), `render_help()` returns a Rich
+`Group`, one `Text` per line, styled with whatever theme dict you pass:
+
+```python
+from rich.console import Console
+from rich_help import THEMES, render_help
+
+console = Console(soft_wrap=True)
+console.print(render_help(raw_help_text, theme=THEMES["ansi"], width=console.width))
+```
+
+A theme maps token kinds (`heading`, `term`, `longflag`, `shortflag`,
+`placeholder`, `metavar`, `literal`, `punct`, `desc`, `default`, `env`,
+`url`, `prose`) to Rich style strings. `help_lines()` gives the same lines as
+a plain `list[Text]`.
 
 ## Verifying changes
 

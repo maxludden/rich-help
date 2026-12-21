@@ -6,7 +6,7 @@ import io
 import re
 import textwrap
 
-from rich.console import Console
+from rich.console import Console, Group
 from rich.text import Text
 
 from .normalize import NLine, normalize
@@ -31,8 +31,28 @@ def wrap(text: str, width: int) -> list[str]:
     ) or [""]
 
 
+class _Lines:
+    """A stand-in for a console that collects each printed line as ``Text``.
+
+    The renderers only ever print one ``Text`` per call (or nothing, for a
+    blank line), so collecting those calls yields the document as a list of
+    lines that can be printed later or embedded in another renderable.
+    """
+
+    def __init__(self) -> None:
+        self.lines: list[Text] = []
+
+    def print(self, text: Text | None = None) -> None:
+        """Record one line; no argument records a blank line."""
+        self.lines.append(text if text is not None else Text(""))
+
+
 class Renderer:
-    def __init__(self, console: Console, theme: dict[str, str], width: int, reflow: bool):
+    """Lay out parsed help blocks, one ``Text`` per output line."""
+
+    def __init__(
+        self, console: Console | _Lines, theme: dict[str, str], width: int, reflow: bool
+    ):
         self.c = console
         self.t = theme
         self.w = width
@@ -135,7 +155,7 @@ class Renderer:
         return rows
 
 
-def render_man(lines: list[NLine], console: Console, theme: dict[str, str]) -> None:
+def render_man(lines: list[NLine], console: Console | _Lines, theme: dict[str, str]) -> None:
     """Man pages are already well laid out; preserve columns, add color.
 
     The overstrike spans decoded from nroff are authoritative, so they take
@@ -159,6 +179,44 @@ def render_man(lines: list[NLine], console: Console, theme: dict[str, str]) -> N
         console.print(t)
 
 
+def help_lines(
+    raw: str,
+    *,
+    theme: dict[str, str],
+    width: int,
+    reflow: bool = True,
+) -> list[Text]:
+    """Format help text into styled lines, one ``Text`` per output line.
+
+    The single dispatch point between the two document types, shared by the
+    CLI and the library API so they can never drift apart.
+    """
+    out = _Lines()
+    lines, is_man = normalize(raw)
+    if is_man:
+        render_man(lines, out, theme)
+    else:
+        Renderer(out, theme, width, reflow).emit(parse(lines))
+    return out.lines
+
+
+def render_help(
+    raw: str,
+    *,
+    theme: dict[str, str],
+    width: int,
+    reflow: bool = True,
+) -> Group:
+    """Format help text as a Rich renderable, for embedding in other output.
+
+    ``theme`` maps token kinds to Rich style strings (see ``THEMES`` for the
+    keys). Lines are laid out for ``width`` columns; print the group to a
+    console at least that wide (with ``soft_wrap=True`` or ``crop=False`` if
+    a synopsis or pre-drawn box may be wider) to keep every character.
+    """
+    return Group(*help_lines(raw, theme=theme, width=width, reflow=reflow))
+
+
 def render_to(
     console: Console,
     raw: str,
@@ -167,16 +225,9 @@ def render_to(
     width: int,
     reflow: bool = True,
 ) -> None:
-    """Render help text to an existing console.
-
-    The single dispatch point between the two document types, shared by the
-    CLI and the library API so they can never drift apart.
-    """
-    lines, is_man = normalize(raw)
-    if is_man:
-        render_man(lines, console, theme)
-    else:
-        Renderer(console, theme, width, reflow).emit(parse(lines))
+    """Render help text to an existing console."""
+    for line in help_lines(raw, theme=theme, width=width, reflow=reflow):
+        console.print(line)
 
 
 def format_help(
